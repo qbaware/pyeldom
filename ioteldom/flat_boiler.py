@@ -1,10 +1,9 @@
-import json
 import aiohttp
 
 from .constants import BASE_URL
 from .models import Device
 from .crc import crc32
-from .crypto import encrypt
+from .crypto import encrypt, parse_reply
 from .token_provider import TokenProvider
 from .models import FlatBoilerDetails
 
@@ -64,7 +63,7 @@ class FlatBoilerClient:
 
         response = await self.session.post(url, json=wrapped_payload, headers=headers)
         response.raise_for_status()
-        response_json = json.loads(await response.text())
+        response_json = parse_reply(await response.text())
 
         supported_heater_fields = {
             field.name for field in FlatBoilerDetails.__dataclass_fields__.values()
