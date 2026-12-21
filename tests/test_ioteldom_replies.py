@@ -94,6 +94,15 @@ class ClientReplyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((details.T, details.TSet), ("135", "130"))
                 self.assertEqual(details.Operation, "16")
 
+    async def test_convector_heater_energy_counters(self):
+        counters = {"TotPower1": "73480", "TotPower2": "36161"}
+        for fields, expected in ((counters, ("73480", "36161")), ({}, (None, None))):
+            with self.subTest(fields=fields):
+                reply = {**CONVECTOR_STATUS, **fields}
+                client = make_client(ConvectorHeaterClient, reply)
+                details = await client.get_convector_heater_status(DEVICE)
+                self.assertEqual((details.TotPower1, details.TotPower2), expected)
+
     async def test_convector_heater_commands(self):
         for reply in (STATE_CHANGE, envelope(STATE_CHANGE)):
             with self.subTest(encrypted="Msg" in reply):
