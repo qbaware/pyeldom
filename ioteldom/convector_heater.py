@@ -1,9 +1,9 @@
-import json
 import aiohttp
 
 from .constants import BASE_URL
 from .models import ConvectorHeaterDetails, ConvectorHeaterStateChangeResponse, Device
 from .crc import crc32
+from .crypto import parse_reply
 from .token_provider import TokenProvider
 
 
@@ -60,7 +60,7 @@ class ConvectorHeaterClient:
 
         response = await self.session.post(url, json=payload, headers=headers)
         response.raise_for_status()
-        response_json = json.loads(await response.text())
+        response_json = parse_reply(await response.text())
 
         supported_heater_fields = {
             field.name for field in ConvectorHeaterDetails.__dataclass_fields__.values()
@@ -106,7 +106,7 @@ class ConvectorHeaterClient:
 
         response = await self.session.post(url, json=payload, headers=headers)
         response.raise_for_status()
-        response_json = json.loads(await response.text())
+        response_json = parse_reply(await response.text())
 
         supported_heater_fields = {
             field.name
@@ -158,7 +158,7 @@ class ConvectorHeaterClient:
 
         response = await self.session.post(url, json=payload, headers=headers)
         response.raise_for_status()
-        response_json = json.loads(await response.text())
+        response_json = parse_reply(await response.text())
 
         supported_heater_fields = {
             field.name
