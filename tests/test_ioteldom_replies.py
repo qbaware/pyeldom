@@ -39,6 +39,8 @@ CONVECTOR_STATUS = {
     "TSet": "130",
     "Status": "0",
     "Operation": "16",
+    "TotPower1": "73480",
+    "TotPower2": "36161",
 }
 STATE_CHANGE = {"Res": "On", "Code": "0", "Type": "OK", "Reason": "SUCCESS"}
 
@@ -93,6 +95,8 @@ class ClientReplyTests(unittest.IsolatedAsyncioTestCase):
                 details = await client.get_convector_heater_status(DEVICE)
                 self.assertEqual((details.T, details.TSet), ("135", "130"))
                 self.assertEqual(details.Operation, "16")
+                self.assertEqual(details.TotPower1, "73480")
+                self.assertEqual(details.TotPower2, "36161")
 
     async def test_convector_heater_commands(self):
         for reply in (STATE_CHANGE, envelope(STATE_CHANGE)):

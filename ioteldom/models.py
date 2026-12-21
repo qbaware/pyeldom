@@ -63,6 +63,14 @@ class ConvectorHeaterDetails:
     """
     Whether it's on or off. 16 - ON, 0 - OFF.
     """
+    TotPower1: str
+    """
+    Raw day tariff energy counter. The unit isn't confirmed.
+    """
+    TotPower2: str
+    """
+    Raw night tariff energy counter. The unit isn't confirmed.
+    """
 
 
 @dataclass
