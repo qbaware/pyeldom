@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from typing import Optional
 
 
 @dataclass
@@ -64,13 +63,13 @@ class ConvectorHeaterDetails:
     """
     Whether it's on or off. 16 - ON, 0 - OFF.
     """
-    TotPower1: Optional[str] = None
+    TotPower1: str
     """
-    Raw day tariff energy counter, or None if the device doesn't report it. The unit isn't confirmed.
+    Raw day tariff energy counter. The unit isn't confirmed.
     """
-    TotPower2: Optional[str] = None
+    TotPower2: str
     """
-    Raw night tariff energy counter, or None if the device doesn't report it. The unit isn't confirmed.
+    Raw night tariff energy counter. The unit isn't confirmed.
     """
 
 
