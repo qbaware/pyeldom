@@ -8,7 +8,8 @@ from unittest.mock import AsyncMock, Mock
 from Crypto.Cipher import AES
 
 from ioteldom import crypto
-from ioteldom.convector_heater import ConvectorHeaterClient
+from ioteldom.convector_heater import CommandRejectedError, ConvectorHeaterClient
+from ioteldom.crc import crc32
 from ioteldom.flat_boiler import FlatBoilerClient
 from ioteldom.models import Device
 
@@ -58,10 +59,15 @@ def envelope(fields):
     return {"CID": "1", "Msg": encrypt_like_server(fields), "Responce": "GetStatus"}
 
 
-def make_client(client_class, reply):
-    """Create a client whose session always answers with the given reply."""
-    response = Mock(text=AsyncMock(return_value=json.dumps(reply)))
-    session = Mock(post=AsyncMock(return_value=response))
+def make_client(client_class, *replies):
+    """Create a client whose session answers with the given replies, repeating the last."""
+    remaining = list(replies)
+
+    async def post(*args, **kwargs):
+        reply = remaining.pop(0) if len(remaining) > 1 else remaining[0]
+        return Mock(text=AsyncMock(return_value=json.dumps(reply)))
+
+    session = Mock(post=AsyncMock(side_effect=post))
     return client_class(session, Mock(provide=AsyncMock(return_value="token")))
 
 
@@ -105,6 +111,73 @@ class ClientReplyTests(unittest.IsolatedAsyncioTestCase):
                 state = await client.set_convector_heater_state(DEVICE, 16)
                 temperature = await client.set_convector_heater_temperature(DEVICE, 22)
                 self.assertEqual((state.Code, temperature.Code), ("0", "0"))
+
+    async def test_plain_requests_are_unchanged(self):
+        client = make_client(ConvectorHeaterClient, CONVECTOR_STATUS, STATE_CHANGE)
+        await client.get_convector_heater_status(DEVICE)
+        await client.set_convector_heater_state(DEVICE, 16)
+        for call, request in zip(client.session.post.await_args_list, ("GetStatus", "On")):
+            payload = {"ID": "tok", "Req": request, "CID": "1"}
+            self.assertEqual(
+                call.kwargs["json"], {**payload, "CRC": crc32(payload)}
+            )
+            self.assertEqual(call.kwargs["headers"]["ionic-idd"], "uuid")
+            self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer token")
+
+
+class SetTemperatureTests(unittest.IsolatedAsyncioTestCase):
+    async def set_temperature(self, temperature, status=CONVECTOR_STATUS):
+        """Set a temperature and return the `SetParams` payload that was sent."""
+        client = make_client(ConvectorHeaterClient, status, STATE_CHANGE)
+        await client.set_convector_heater_temperature(DEVICE, temperature)
+        requests = [c.kwargs["json"] for c in client.session.post.await_args_list]
+        self.assertEqual([r["Req"] for r in requests], ["GetStatus", "SetParams"])
+        return requests[1]
+
+    async def test_payload(self):
+        # The CRC covers the serialized payload, so the order of the fields matters too.
+        payload = await self.set_temperature(22)
+        expected = {
+            "ID": "tok",
+            "Req": "SetParams",
+            "TSet": "22",
+            "AutoTimeSet": "1",
+            "Rate1": "06:00",
+            "Rate2": "22:00",
+            "SystemSettings": "1, 2, 2, 0",
+            "Lock": "0",
+            "CID": "1",
+        }
+        expected["CRC"] = crc32(expected)
+        self.assertEqual(list(payload.items()), list(expected.items()))
+
+    async def test_half_degrees(self):
+        for temperature, sent in ((20.5, "20.5"), (20.0, "20"), (20, "20")):
+            with self.subTest(temperature=temperature):
+                payload = await self.set_temperature(temperature)
+                self.assertEqual(payload["TSet"], sent)
+
+    async def test_reported_settings_are_kept(self):
+        for status in (
+            {**CONVECTOR_STATUS, "Lock": "1", "Rate1": "07:00"},
+            envelope({**CONVECTOR_STATUS, "Lock": "1", "Rate1": "07:00"}),
+        ):
+            with self.subTest(encrypted="Msg" in status):
+                payload = await self.set_temperature(20.5, status)
+                self.assertEqual((payload["Lock"], payload["Rate1"]), ("1", "07:00"))
+                self.assertEqual(payload["Rate2"], "22:00")
+
+    async def test_invalid_temperature_sends_nothing(self):
+        client = make_client(ConvectorHeaterClient, STATE_CHANGE)
+        with self.assertRaises(ValueError):
+            await client.set_convector_heater_temperature(DEVICE, 20.3)
+        client.session.post.assert_not_awaited()
+
+    async def test_refusal_raises(self):
+        refusal = {"Res": "SetParams", "Code": "5", "Type": "ERR", "Reason": "BAD"}
+        client = make_client(ConvectorHeaterClient, CONVECTOR_STATUS, refusal)
+        with self.assertRaisesRegex(CommandRejectedError, r"20\.5: BAD \(code 5\)"):
+            await client.set_convector_heater_temperature(DEVICE, 20.5)
 
 
 if __name__ == "__main__":
