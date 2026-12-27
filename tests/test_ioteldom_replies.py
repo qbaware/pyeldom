@@ -5,6 +5,7 @@ import json
 import unittest
 from unittest.mock import AsyncMock, Mock
 
+import aiohttp
 from Crypto.Cipher import AES
 
 from ioteldom import crypto
@@ -123,6 +124,34 @@ class ClientReplyTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(call.kwargs["headers"]["ionic-idd"], "uuid")
             self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer token")
+
+    async def test_convector_heater_state_requests(self):
+        for state, request in ((16, "On"), (0, "Off")):
+            with self.subTest(state=state):
+                client = make_client(ConvectorHeaterClient, STATE_CHANGE)
+                await client.set_convector_heater_state(DEVICE, state)
+                client.session.post.assert_awaited_once()
+                payload = client.session.post.await_args.kwargs["json"]
+                self.assertEqual(payload["Req"], request)
+
+    async def test_http_errors_are_raised(self):
+        # The integration relies on the status, e.g., 406 means that a heater is offline.
+        for name, args in (
+            ("get_convector_heater_status", ()),
+            ("set_convector_heater_state", (16,)),
+            ("set_convector_heater_temperature", (20.5,)),
+        ):
+            with self.subTest(method=name):
+                error = aiohttp.ClientResponseError(Mock(), (), status=406)
+                response = Mock(raise_for_status=Mock(side_effect=error))
+                session = Mock(post=AsyncMock(return_value=response))
+                provider = Mock(provide=AsyncMock(return_value="token"))
+                client = ConvectorHeaterClient(session, provider)
+                with self.assertRaises(aiohttp.ClientResponseError) as raised:
+                    await getattr(client, name)(DEVICE, *args)
+                self.assertEqual(raised.exception.status, 406)
+                # If reading the settings fails, they must not be overwritten.
+                session.post.assert_awaited_once()
 
 
 class SetTemperatureTests(unittest.IsolatedAsyncioTestCase):
