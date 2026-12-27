@@ -2,11 +2,7 @@ name: Publish Python Package
 
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Version to publish"
-        required: true
-        default: "0.0.0"
+  workflow_call:
 
 jobs:
   build-and-publish:
@@ -27,8 +23,6 @@ jobs:
           pip install setuptools wheel twine
 
       - name: Build package
-        env:
-          PACKAGE_VERSION: ${{ github.event.inputs.version }}
         run: |
           python setup.py sdist bdist_wheel
 

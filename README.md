@@ -13,3 +13,7 @@ An unofficial Python library to interact with both [Eldom](https://eldominvest.c
 
 * Convector heaters
 * Flat boilers
+
+## Releasing
+
+Bump the version in the [`VERSION`](./VERSION) file as part of your PR. Merging it to `main` publishes the package to PyPI and creates a GitHub release.
