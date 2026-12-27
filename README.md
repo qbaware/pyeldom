@@ -7,6 +7,7 @@ An unofficial Python library to interact with both [Eldom](https://eldominvest.c
 * Flat boilers
 * Smart boilers
 * Naturela boilers
+* Electric boilers (e.g., WV08039EW)
 * Convector heaters
 
 ## `iot.myeldom.com`

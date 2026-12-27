@@ -184,3 +184,25 @@ class ConvectorHeaterDetails:
     PowerIDX: int
     PCBTemp: int
     ErrorFlag: int
+
+
+@dataclass
+class ElectricBoilerDetails:
+    DeviceID: str
+    Type: int
+    HardwareVersion: int
+    SoftwareVersion: int
+    ElSetTemp: int
+    TBottom: int
+    TTop: int
+    State: int
+    Heater: bool
+    EnergyD: float
+    EnergyN: float
+    PowerIDX: int = 0
+    VolumeIdx: int = 0
+    AdditionalState: int = 0
+    SmartControl: int = 0
+    ErrorFlag: int = 0
+    LastRefreshDate: str = ""
+    EnergyDate: str = "0001-01-01T00:00:00Z"
