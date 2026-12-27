@@ -15,7 +15,10 @@ setup(
     url="https://github.com/qbaware/pyeldom",
     packages=find_packages(),
     install_requires=[
-        "requests",
+        # Home Assistant pins some of these, so don't require exact versions.
+        "aiohttp>=3",
+        "pycryptodome>=3.6.6",
+        "PyJWT>=2",
     ],
     classifiers=[
         "Programming Language :: Python :: 3",

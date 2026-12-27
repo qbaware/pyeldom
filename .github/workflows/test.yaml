@@ -32,3 +32,23 @@ jobs:
 
       - name: Run tests
         run: python -m unittest discover -s tests -t . -v
+
+  # Installs only the declared dependencies, unlike the job above.
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install package
+        run: pip install .
+
+      - name: Import package
+        # Runs elsewhere, so that it imports the installed package.
+        working-directory: /
+        run: python -c "import eldom.client, ioteldom.client"
