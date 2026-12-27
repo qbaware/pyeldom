@@ -1,9 +1,9 @@
 import aiohttp
 
 from .constants import BASE_URL
-from .models import ConvectorHeaterDetails, ConvectorHeaterStateChangeResponse, Device
 from .crc import crc32
 from .crypto import parse_reply
+from .models import ConvectorHeaterDetails, ConvectorHeaterStateChangeResponse, Device
 from .token_provider import TokenProvider
 
 TEMPERATURE_STEP = 0.5
