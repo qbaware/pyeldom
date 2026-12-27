@@ -1,11 +1,7 @@
-import os
 from setuptools import setup, find_packages
 
-# Check if a version argument is passed via environment variable.
-if "PACKAGE_VERSION" in os.environ:
-    version = os.environ["PACKAGE_VERSION"]
-else:
-    raise Exception("Version is required to be passed as an environment variable.")
+# Changing the version on the main branch releases it.
+version = open("VERSION").read().strip()
 
 # Setup the package.
 setup(
