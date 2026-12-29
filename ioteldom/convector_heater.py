@@ -24,7 +24,7 @@ DEFAULT_SETTINGS = {
 
 
 class CommandRejectedError(Exception):
-    """Raised when a heater answers a command with a non-zero code."""
+    """Raised when a device answers a command with a non-zero code."""
 
 
 class ConvectorHeaterClient:

@@ -123,3 +123,22 @@ class FlatBoilerDetails:
     """Not sure."""
     Powerfull_Tset: str
     """I guess the target temperature when in Powerful mode. For 65 degrees, the value is 65. This might be for both chambers."""
+
+
+@dataclass
+class FlatBoilerDailyHistory:
+    """
+    One day of a flat boiler's history. The hourly fields have 24 values separated by `;`.
+    """
+    Date: str
+    """The day, as epoch seconds at 00:00."""
+    TotalPower: str
+    """Energy used that day, in Wh. It seems to be calculated from the heating time."""
+    Tin: str
+    """Hourly temperatures of the second chamber. 0 means that there's no reading."""
+    Tout: str
+    """Hourly temperatures of the first chamber. 0 means that there's no reading."""
+    Pin: str
+    """Seconds of heating in each hour for the second chamber."""
+    Pout: str
+    """Seconds of heating in each hour for the first chamber."""
