@@ -1,11 +1,22 @@
+import asyncio
+
 import aiohttp
 
 from .constants import BASE_URL
+from .convector_heater import CommandRejectedError
 from .models import Device
 from .crc import crc32
 from .crypto import encrypt, parse_reply
 from .token_provider import TokenProvider
-from .models import FlatBoilerDetails
+from .models import FlatBoilerDailyHistory, FlatBoilerDetails
+
+
+class UnexpectedReplyError(Exception):
+    """
+    Raised when a boiler's reply belongs to another request.
+
+    If the request was a command, it may still have been carried out.
+    """
 
 
 class FlatBoilerClient:
@@ -25,6 +36,46 @@ class FlatBoilerClient:
         """
         self.session = session
         self.token_provider = token_provider
+        self._locks = {}
+
+    async def _send_request(self, device: Device, request: str):
+        """
+        Send a request to a boiler and return the fields of its reply.
+
+        :param device: The device.
+        :param request: The name of the request. E.g., GetStatus.
+        :return: The reply fields as a dictionary.
+        :raises UnexpectedReplyError: If the reply belongs to another request.
+        """
+
+        url = f"{BASE_URL}/api/direct-req"
+        payload = {
+            "ID": device.pairTok,
+            "Req": request,
+            "CID": "1",
+        }
+        payload["CRC"] = crc32(payload)
+        wrapped_payload = {"Msg": encrypt(payload)}
+
+        # The server can mix up the replies of requests that overlap, so send one at a time.
+        async with self._locks.setdefault(device.uuid, asyncio.Lock()):
+            headers = {
+                "ionic-idd": device.uuid,
+                "Authorization": f"Bearer {await self.token_provider.provide()}",
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:144.0) Gecko/20100101 Firefox/144.0",
+                "Content-Type": "application/json",
+            }
+            response = await self.session.post(url, json=wrapped_payload, headers=headers)
+            response.raise_for_status()
+            reply = parse_reply(await response.text())
+
+        # Other clients, such as the mobile app, can still cause a mix-up.
+        if reply.get("Res") != request:
+            raise UnexpectedReplyError(
+                f"Expected a reply to {request}, but got one to {reply.get('Res')}"
+            )
+
+        return reply
 
     async def get_flat_boiler_status(self, device: Device):
         """
@@ -44,26 +95,7 @@ class FlatBoilerClient:
         # --data-binary "{\"Msg\":\"cXEdGfPnzi2BKP93KDtaHELl3Rfcp1EdeGLGPm3lIkH/eEfL1cV3KsaYpYQVUmM1h1ox4EaqC0yBk4u4WvBaQA==\"}" \
         # --compressed "https://iot.myeldom.com/api/direct-req"
 
-        url = f"{BASE_URL}/api/direct-req"
-        headers = {
-            "ionic-idd": device.uuid,
-            "Authorization": f"Bearer {await self.token_provider.provide()}",
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:144.0) Gecko/20100101 Firefox/144.0",
-            "Content-Type": "application/json",
-        }
-
-        payload = {
-            "ID": device.pairTok,
-            "Req": "GetStatus",
-            "CID": "1",
-        }
-        payload["CRC"] = crc32(payload)
-        encrypted_payload = encrypt(payload)
-        wrapped_payload = {"Msg": encrypted_payload}
-
-        response = await self.session.post(url, json=wrapped_payload, headers=headers)
-        response.raise_for_status()
-        response_json = parse_reply(await response.text())
+        response_json = await self._send_request(device, "GetStatus")
 
         supported_heater_fields = {
             field.name for field in FlatBoilerDetails.__dataclass_fields__.values()
@@ -74,13 +106,32 @@ class FlatBoilerClient:
 
         return FlatBoilerDetails(**filtered_heater_json)
 
+    async def get_flat_boiler_history(self, device: Device):
+        """
+        Get the energy use, temperatures and heating times of a flat boiler for one day.
+
+        The API doesn't let you choose the day. Repeated calls cycle through the last 7
+        days, today included, starting from any of them. Use `Date` to tell them apart.
+
+        :param device: The device.
+        :return: The history of one day.
+        :raises UnexpectedReplyError: If the reply belongs to another request.
+        """
+
+        reply = await self._send_request(device, "GetGraph")
+
+        return FlatBoilerDailyHistory(
+            **{name: reply[name] for name in FlatBoilerDailyHistory.__dataclass_fields__}
+        )
+
     async def set_flat_boiler_state(self, device, state):
         """
         Set the state of a flat boiler device.
 
         :param device: The device.
-        :param state: The state to set (an int) - 0 for Off, 2 for Powerful, 4 for Eco, 6 for Smart, 8 for ExtraSave.
-        :return: The response from the server.
+        :param state: The state to set (an int) - 0 for Off, 2 for Powerful, 4 for Smart, 6 for Eco, 8 for ExtraSave.
+        :raises CommandRejectedError: If the boiler refuses the change.
+        :raises UnexpectedReplyError: If the reply belongs to another request.
         """
 
         # Example curl request:
@@ -104,22 +155,10 @@ class FlatBoilerClient:
         if state not in state_map:
             raise ValueError(f"Invalid state: {state}. Supported states (are the keys): {state_map}")
 
-        url = f"{BASE_URL}/api/direct-req"
-        headers = {
-            "ionic-idd": device.uuid,
-            "Authorization": f"Bearer {await self.token_provider.provide()}",
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:144.0) Gecko/20100101 Firefox/144.0",
-            "Content-Type": "application/json",
-        }
+        reply = await self._send_request(device, state_map[state])
 
-        payload = {
-            "ID": device.pairTok,
-            "Req": state_map.get(state),
-            "CID": "1",
-        }
-        payload["CRC"] = crc32(payload)
-        encrypted_payload = encrypt(payload)
-        wrapped_payload = {"Msg": encrypted_payload}
-
-        response = await self.session.post(url, json=wrapped_payload, headers=headers)
-        response.raise_for_status()
+        if str(reply.get("Code")) != "0":
+            raise CommandRejectedError(
+                f"The boiler refused to switch to {state_map[state]}: "
+                f"{reply.get('Reason')} (code {reply.get('Code')})"
+            )

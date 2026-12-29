@@ -1,5 +1,6 @@
 """Tests for parsing plain and encrypted `iot.myeldom.com` replies."""
 
+import asyncio
 import base64
 import json
 import unittest
@@ -11,7 +12,7 @@ from Crypto.Cipher import AES
 from ioteldom import crypto
 from ioteldom.convector_heater import CommandRejectedError, ConvectorHeaterClient
 from ioteldom.crc import crc32
-from ioteldom.flat_boiler import FlatBoilerClient
+from ioteldom.flat_boiler import FlatBoilerClient, UnexpectedReplyError
 from ioteldom.models import Device
 
 DEVICE = Device(uuid="uuid", model="model", fmodel="fmodel", name="name", pairTok="tok")
@@ -207,6 +208,65 @@ class SetTemperatureTests(unittest.IsolatedAsyncioTestCase):
         client = make_client(ConvectorHeaterClient, CONVECTOR_STATUS, refusal)
         with self.assertRaisesRegex(CommandRejectedError, r"20\.5: BAD \(code 5\)"):
             await client.set_convector_heater_temperature(DEVICE, 20.5)
+
+
+class FlatBoilerRequestTests(unittest.IsolatedAsyncioTestCase):
+    async def test_state_requests(self):
+        for state, request in (
+            (0, "Off"), (2, "Powerfull"), (4, "Smart"), (6, "Eco"), (8, "ExtraSave")
+        ):
+            with self.subTest(state=state):
+                reply = envelope({**STATE_CHANGE, "Res": request})
+                client = make_client(FlatBoilerClient, reply)
+                await client.set_flat_boiler_state(DEVICE, state)
+                client.session.post.assert_awaited_once()
+                message = client.session.post.await_args.kwargs["json"]["Msg"]
+                payload = {"ID": "tok", "Req": request, "CID": "1"}
+                self.assertEqual(
+                    crypto.decrypt(message), {**payload, "CRC": crc32(payload)}
+                )
+
+    async def test_refusal_raises(self):
+        refusal = {"Res": "Eco", "Code": "5", "Type": "ERR", "Reason": "BAD"}
+        client = make_client(FlatBoilerClient, envelope(refusal))
+        with self.assertRaisesRegex(CommandRejectedError, r"Eco: BAD \(code 5\)"):
+            await client.set_flat_boiler_state(DEVICE, 6)
+
+    async def test_reply_to_another_request_raises(self):
+        client = make_client(FlatBoilerClient, envelope(FLAT_BOILER_STATUS))
+        with self.assertRaises(UnexpectedReplyError):
+            await client.set_flat_boiler_state(DEVICE, 6)
+        client = make_client(FlatBoilerClient, envelope({**STATE_CHANGE, "Res": "Eco"}))
+        with self.assertRaises(UnexpectedReplyError):
+            await client.get_flat_boiler_status(DEVICE)
+
+    async def test_history(self):
+        history = {
+            "Date": "1798416000",
+            "TotalPower": "4236",
+            "Tin": ";".join(["53"] * 24),
+            "Tout": ";".join(["51"] * 24),
+            "Pin": ";".join(["0"] * 24),
+            "Pout": ";".join(["0"] * 24),
+        }
+        client = make_client(FlatBoilerClient, envelope({"Res": "GetGraph", **history}))
+        self.assertEqual(vars(await client.get_flat_boiler_history(DEVICE)), history)
+
+    async def test_requests_to_a_boiler_do_not_overlap(self):
+        active = most_active = 0
+
+        async def post(*args, **kwargs):
+            nonlocal active, most_active
+            active += 1
+            most_active = max(most_active, active)
+            await asyncio.sleep(0)
+            active -= 1
+            return Mock(text=AsyncMock(return_value=json.dumps(FLAT_BOILER_STATUS)))
+
+        provider = Mock(provide=AsyncMock(return_value="token"))
+        client = FlatBoilerClient(Mock(post=post), provider)
+        await asyncio.gather(*[client.get_flat_boiler_status(DEVICE) for _ in range(3)])
+        self.assertEqual(most_active, 1)
 
 
 if __name__ == "__main__":
